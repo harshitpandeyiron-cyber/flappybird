@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Flappy Face</title>
+<style>
+  html,body { height:100%; margin:0; background:#70c5ce; overflow:hidden; }
+  #game { display:block; margin:0 auto; background:#70c5ce; touch-action: manipulation; }
+  #scoreBox {
+    position:fixed; left:10px; top:10px;
+    color:white; font-family:Arial, sans-serif; font-size:20px;
+    text-shadow:0 2px 3px rgba(0,0,0,0.5);
+  }
+</style>
+</head>
+<body>
+<canvas id="game" width="480" height="640"></canvas>
+<div id="scoreBox">Score: <span id="score">0</span> | High: <span id="high">0</span></div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const W = canvas.width, H = canvas.height;
+const GRAVITY = 0.6, FLAP = -9, PIPE_SPEED = 2.4, PIPE_GAP = 140, PIPE_INTERVAL = 1400, PIPE_WIDTH = 80, GROUND_H = 60;
+const BIRD_SIZE = 68;
+
+const birdImg = new Image();
+birdImg.src = 'face.png';
+const bgImg = new Image();
+bgImg.src = 'background.jpg';
+
+let state = 'menu';
+let bird = { x: W*0.25, y: H/2, vy:0, rot:0 };
+let pipes = [];
+let score = 0;
+let high = Number(localStorage.getItem('flappy_face_high')||0);
+document.getElementById('high').textContent = high;
+let lastSpawn = 0;
+let lastTime = 0;
+
+function rand(a,b){ return a + Math.random()*(b-a); }
+function reset(){
+  pipes=[]; score=0; bird.y=H/2; bird.vy=0; bird.rot=0; lastSpawn=0;
+  document.getElementById('score').textContent = 0;
+}
+function spawnPipe(){
+  const topH = Math.floor(rand(80, H - GROUND_H - PIPE_GAP - 80));
+  pipes.push({x:W+50, topH, passed:false});
+}
+function rectsIntersect(ax,ay,aw,ah,bx,by,bw,bh){
+  return ax < bx + bw && ax + aw > bx && ay < by + bh && ay + ah > by;
+}
+
+function doFlap(){
+  if(state==='menu'){ state='playing'; reset(); }
+  else if(state==='playing'){ bird.vy=FLAP; }
+  else if(state==='dead'){ state='menu'; }
+}
+window.addEventListener('keydown', e=>{ if(e.code==='Space'){ e.preventDefault(); doFlap(); }});
+canvas.addEventListener('mousedown', doFlap);
+canvas.addEventListener('touchstart', e=>{ e.preventDefault(); doFlap(); }, {passive:false});
+
+function update(dt){
+  if(state!=='playing') return;
+  bird.vy += GRAVITY;
+  bird.y += bird.vy;
+  bird.rot = Math.max(-Math.PI/6, Math.min(Math.PI/3, bird.vy*0.06));
+
+  lastSpawn += dt;
+  if(lastSpawn > PIPE_INTERVAL){ lastSpawn = 0; spawnPipe(); }
+
+  for(let i=pipes.length-1;i>=0;i--){
+    let p=pipes[i];
+    p.x -= PIPE_SPEED;
+    if(!p.passed && p.x + PIPE_WIDTH < bird.x - 10){
+      p.passed=true; score++; document.getElementById('score').textContent = score;
+      if(score>high){ high=score; localStorage.setItem('flappy_face_high',high); document.getElementById('high').textContent=high; }
+    }
+    if(p.x + PIPE_WIDTH < -50) pipes.splice(i,1);
+  }
+
+  // collisions
+  const birdBox = {x:bird.x-BIRD_SIZE*0.45, y:bird.y-BIRD_SIZE*0.45, w:BIRD_SIZE*0.9, h:BIRD_SIZE*0.9};
+  if(bird.y + BIRD_SIZE/2 >= H - GROUND_H) state='dead';
+  for(let p of pipes){
+    const topRect = {x:p.x,y:0,w:PIPE_WIDTH,h:p.topH};
+    const botRect = {x:p.x,y:p.topH+PIPE_GAP,w:PIPE_WIDTH,h:H-(p.topH+PIPE_GAP)-GROUND_H};
+    if(rectsIntersect(birdBox.x,birdBox.y,birdBox.w,birdBox.h,topRect.x,topRect.y,topRect.w,topRect.h)
+      || rectsIntersect(birdBox.x,birdBox.y,birdBox.w,birdBox.h,botRect.x,botRect.y,botRect.w,botRect.h)){
+      state='dead';
+    }
+  }
+}
+
+function draw(){
+  if(bgImg.complete) ctx.drawImage(bgImg,0,0,W,H);
+  else { ctx.fillStyle='#70c5ce'; ctx.fillRect(0,0,W,H); }
+
+  // pipes
+  ctx.fillStyle='#2f9e44';
+  for(let p of pipes){
+    ctx.fillRect(p.x,0,PIPE_WIDTH,p.topH);
+    ctx.fillRect(p.x,p.topH+PIPE_GAP,PIPE_WIDTH,H-(p.topH+PIPE_GAP)-GROUND_H);
+  }
+
+  // ground
+  ctx.fillStyle='#ded090';
+  ctx.fillRect(0,H-GROUND_H,W,GROUND_H);
+
+  // bird
+  ctx.save();
+  ctx.translate(bird.x,bird.y);
+  ctx.rotate(bird.rot);
+  ctx.drawImage(birdImg,-BIRD_SIZE/2,-BIRD_SIZE/2,BIRD_SIZE,BIRD_SIZE);
+  ctx.restore();
+
+  // UI
+  if(state==='menu'){
+    ctx.fillStyle='rgba(0,0,0,0.6)';
+    ctx.fillRect(W/2-150,H/2-100,300,120);
+    ctx.fillStyle='white';
+    ctx.textAlign='center';
+    ctx.font='36px Arial';
+    ctx.fillText('Flappy Face',W/2,H/2-40);
+    ctx.font='18px Arial';
+    ctx.fillText('Click or Space to Start',W/2,H/2);
+  } else if(state==='dead'){
+    ctx.fillStyle='rgba(0,0,0,0.6)';
+    ctx.fillRect(W/2-150,H/2-100,300,120);
+    ctx.fillStyle='white';
+    ctx.textAlign='center';
+    ctx.font='32px Arial';
+    ctx.fillText('Game Over',W/2,H/2-30);
+    ctx.font='18px Arial';
+    ctx.fillText('Click to Restart',W/2,H/2+10);
+  }
+}
+
+function loop(t){
+  if(!lastTime) lastTime=t;
+  const dt=t-lastTime; lastTime=t;
+  update(dt);
+  ctx.clearRect(0,0,W,H);
+  draw();
+  requestAnimationFrame(loop);
+}
+reset();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
